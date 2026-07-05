@@ -1,5 +1,7 @@
 # Water Quality Surveillance & Loss Detection (P4) - Frontend Application
 
+Project Name:- Water Quality Surveillance & Loss Detection
+
 A modern React web application for real-time water quality monitoring, distribution pipeline surveillance, contamination detection, and loss identification.
 
 ## 🎯 Project Overview
@@ -284,14 +286,7 @@ GET /api/network/nodes
 - Session persistence
 - Protected routes
 
-## 🎨 UI/UX Features
 
-- Dark theme (optimized for control rooms)
-- Responsive design (mobile, tablet, desktop)
-- Real-time data updates
-- Interactive charts and gauges
-- Intuitive navigation
-- Accessibility compliant
 
 ## 📝 Environment Variables
 
