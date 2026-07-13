@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { dashboardService, alertService, wqiService, networkService, leakDetectionService } from '@/services/firebase';
-import type { DashboardData, Alert, WQIData, NetworkNode, LeakDetection } from '@/types';
+import { dashboardService, alertService, wqiService, networkService, leakDetectionService, zoneService } from '@/services/firebase';
+import type { DashboardData, Alert, WQIData, NetworkNode, LeakDetection, ZoneSummary } from '@/types';
 
 export const useDashboardData = () => {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -77,6 +77,23 @@ export const useNetworkNodes = () => {
   }, []);
 
   return { nodes, loading, error };
+};
+
+export const useZoneSummaries = () => {
+  const [zones, setZones] = useState<ZoneSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = zoneService.subscribeToZoneSummaries((zoneList) => {
+      setZones(zoneList);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  return { zones, loading, error };
 };
 
 export const useLeakDetections = () => {

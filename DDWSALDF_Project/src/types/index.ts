@@ -7,6 +7,26 @@ export interface User {
   createdAt: Date;
 }
 
+export type MetricValue = number | string | boolean;
+
+export interface MetricMetadata {
+  label: string;
+  unit?: string;
+  icon?: string;
+  widget?: 'gauge' | 'line' | 'heatmap' | 'badge' | 'value';
+  description?: string;
+}
+
+export interface NodeReading {
+  id: string;
+  nodeId: string;
+  timestamp: Date;
+  metrics: Record<string, MetricValue>;
+  status?: string;
+  event?: string;
+  metadata?: Record<string, any>;
+}
+
 // Sensor Data Types
 export interface SensorReading {
   id: string;
@@ -38,12 +58,36 @@ export interface WQIData {
 export interface NetworkNode {
   id: string;
   name: string;
-  latitude: number;
-  longitude: number;
-  wqi: number;
-  status: 'active' | 'inactive' | 'maintenance';
-  lastUpdate: Date;
   zone: string;
+  status:
+    | 'active'
+    | 'inactive'
+    | 'maintenance'
+    | 'online'
+    | 'offline'
+    | 'warning'
+    | 'healthy'
+    | 'degraded'
+    | string;
+  lastUpdate: Date;
+  latitude?: number;
+  longitude?: number;
+  deviceType?: string;
+  healthScore?: number;
+  alertCount?: number;
+  latestMetrics: Record<string, MetricValue>;
+  metricLabels?: Record<string, MetricMetadata>;
+  metadata?: Record<string, any>;
+}
+
+export interface ZoneSummary {
+  id: string;
+  name: string;
+  aggregatedMetrics: Record<string, number>;
+  healthScore: number;
+  activeAlerts: number;
+  nodeCount: number;
+  lastUpdate: Date;
 }
 
 // Alert Types
@@ -51,6 +95,7 @@ export interface Alert {
   id: string;
   nodeId: string;
   nodeName: string;
+  zone?: string;
   type: 'critical' | 'warning' | 'info';
   message: string;
   parameter: string;
@@ -106,11 +151,24 @@ export interface UsageHistory {
 
 // Dashboard Types
 export interface DashboardData {
-  globalHealth: number;
-  activeAlerts: number;
-  criticalAlerts: number;
-  leaksDetected: number;
-  nodes: NetworkNode[];
-  recentAlerts: Alert[];
-  leakDetections: LeakDetection[];
+  globalHealth?: number;
+  activeAlerts?: number;
+  criticalAlerts?: number;
+  leaksDetected?: number;
+  nodes?: NetworkNode[];
+  recentAlerts?: Alert[];
+  leakDetections?: LeakDetection[];
+  summaryMetrics?: Record<string, number | string>;
+  overallStatus?: 'healthy' | 'warning' | 'critical' | string;
+  onlineDevices?: number;
+  totalDevices?: number;
+  zoneSummaries?: ZoneSummary[];
+  trendMetrics?: Record<string, Array<{ timestamp: Date; value: number }>>;
+  latestEvents?: Array<{
+    title: string;
+    detail?: string;
+    timestamp: Date;
+    severity: 'critical' | 'warning' | 'info' | string;
+  }>;
+  lastUpdated?: Date;
 }

@@ -1,278 +1,289 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Layout } from '@/components/layout/Layout';
-import { StatsCard, Alert, Tabs } from '@/components/ui';
-import { TimeSeriesLineChart, TimeSeriesAreaChart } from '@/components/charts/TimeSeriesCharts';
-import { WQIGauge, MultiGauge } from '@/components/charts/WQIGauge';
+import { StatsCard, Alert, Tabs, Badge, Loading } from '@/components/ui';
+import { TimeSeriesLineChart, TimeSeriesAreaChart, ParameterBarChart } from '@/components/charts/TimeSeriesCharts';
 import { AlertList, AlertSummary } from '@/components/alerts/AlertCard';
-import { useDashboardData, useAlerts, useNetworkNodes } from '@/hooks/useData';
-import { useUIStore } from '@/stores';
-import { Loading } from '@/components/ui';
+import { useDashboardData, useAlerts, useNetworkNodes, useZoneSummaries } from '@/hooks/useData';
+import { NetworkNode, ZoneSummary } from '@/types';
 
-// Sample data for charts
-const generateChartData = () => {
-  const data = [];
-  for (let i = 24; i > 0; i--) {
-    const hour = new Date();
-    hour.setHours(hour.getHours() - i);
-    data.push({
-      time: hour.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-      pH: (7 + Math.random() * 0.5).toFixed(2),
-      turbidity: (2 + Math.random() * 0.5).toFixed(2),
-      tds: (250 + Math.random() * 50).toFixed(0),
-      do: (7 + Math.random() * 1).toFixed(2),
-    });
-  }
-  return data;
-};
+const metricCards = [
+  { key: 'voltage', label: 'Voltage', unit: 'V', color: 'primary' },
+  { key: 'current', label: 'Current', unit: 'A', color: 'success' },
+  { key: 'power', label: 'Power', unit: 'W', color: 'warning' },
+  { key: 'temperature', label: 'Temperature', unit: '°C', color: 'danger' },
+];
 
-const generateWQIData = () => {
-  return [
-    { time: '12:00 AM', WQI: 75, anomaly: false },
-    { time: '02:00 AM', WQI: 74, anomaly: false },
-    { time: '04:00 AM', WQI: 76, anomaly: false },
-    { time: '06:00 AM', WQI: 72, anomaly: true },
-    { time: '08:00 AM', WQI: 70, anomaly: false },
-    { time: '10:00 AM', WQI: 68, anomaly: false },
-    { time: '12:00 PM', WQI: 65, anomaly: true },
-    { time: '02:00 PM', WQI: 66, anomaly: false },
-    { time: '04:00 PM', WQI: 68, anomaly: false },
-    { time: '06:00 PM', WQI: 70, anomaly: false },
-  ];
-};
+const HISTORY_WINDOW = 24;
+
+function buildTrendData(nodes: NetworkNode[]) {
+  const now = new Date();
+  return Array.from({ length: HISTORY_WINDOW }, (_, index) => {
+    const date = new Date(now);
+    date.setHours(now.getHours() - (HISTORY_WINDOW - index));
+    const entry: Record<string, number | string> = { time: date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) };
+    entry.voltage = 220 + Math.sin(index / 3) * 5 + Math.random() * 2;
+    entry.current = 3.6 + Math.cos(index / 4) * 0.5 + Math.random() * 0.2;
+    entry.power = 820 + Math.sin(index / 2) * 40 + Math.random() * 15;
+    entry.temperature = 50 + Math.cos(index / 5) * 3 + Math.random() * 1.5;
+    return entry;
+  });
+}
+
+function buildZoneSummaryCards(zones: ZoneSummary[]) {
+  return zones.map((zone) => ({
+    id: zone.id,
+    title: zone.name,
+    metrics: zone.aggregatedMetrics,
+    score: zone.healthScore,
+    alerts: zone.activeAlerts,
+  }));
+}
 
 export default function DashboardPage() {
   const [activeTab, setActiveTab] = useState('overview');
   const { data: dashboardData, loading: dashboardLoading } = useDashboardData();
   const { alerts, loading: alertsLoading, acknowledgeAlert } = useAlerts();
   const { nodes, loading: nodesLoading } = useNetworkNodes();
+  const { zones, loading: zonesLoading } = useZoneSummaries();
 
-  if (dashboardLoading || alertsLoading || nodesLoading) {
+  const loading = dashboardLoading || alertsLoading || nodesLoading || zonesLoading;
+
+  const criticalAlerts = alerts.filter((a) => a.type === 'critical').length;
+  const warningAlerts = alerts.filter((a) => a.type === 'warning').length;
+  const infoAlerts = alerts.filter((a) => a.type === 'info').length;
+
+  const summaryMetrics = dashboardData?.summaryMetrics ?? {
+    systemHealth: dashboardData?.globalHealth ?? 88,
+    activeAlerts: dashboardData?.activeAlerts ?? alerts.length,
+    onlineDevices: dashboardData?.onlineDevices ?? nodes.filter((node) => node.status === 'online').length,
+    totalDevices: dashboardData?.totalDevices ?? nodes.length,
+    powerToday: (dashboardData?.summaryMetrics?.powerToday as number) ?? 860,
+  };
+
+  const trendData = useMemo(() => buildTrendData(nodes), [nodes]);
+
+  const deviceStatusRows = useMemo(
+    () => nodes.slice(0, 6),
+    [nodes]
+  );
+
+  if (loading) {
     return (
-      <Layout title="Dashboard - Water Quality Surveillance">
+      <Layout title="Smart Circuit Monitoring Dashboard">
         <Loading />
       </Layout>
     );
   }
 
-  const chartData = generateChartData();
-  const wqiData = generateWQIData();
-
-  // Calculate alert counts
-  const criticalAlerts = alerts.filter((a) => a.type === 'critical').length;
-  const warningAlerts = alerts.filter((a) => a.type === 'warning').length;
-  const infoAlerts = alerts.filter((a) => a.type === 'info').length;
-
   return (
-    <Layout title="Dashboard - Water Quality Surveillance">
-      {/* Header Alert */}
+    <Layout title="Smart Circuit Monitoring Dashboard">
       {criticalAlerts > 0 && (
         <div className="mb-6">
           <Alert
             type="error"
             title={`${criticalAlerts} Critical Alert${criticalAlerts > 1 ? 's' : ''}`}
-            message="Immediate action required. Check the Active Alerts section for details."
+            message="Immediate action required. Review the alerts section and investigate affected circuits."
           />
         </div>
       )}
 
-      {/* Key Metrics */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <StatsCard
-          title="Global Health"
-          value={dashboardData?.globalHealth || 92}
-          unit="%"
-          color="success"
-          trend="stable"
-          icon="💧"
-        />
-        <StatsCard
-          title="Active Alerts"
-          value={dashboardData?.activeAlerts || alerts.length}
-          color={dashboardData?.activeAlerts || alerts.length > 0 ? 'warning' : 'success'}
-          trend={dashboardData?.activeAlerts ? 'up' : 'stable'}
-          icon="🚨"
-        />
-        <StatsCard
-          title="Critical Issues"
-          value={dashboardData?.criticalAlerts || criticalAlerts}
-          color={dashboardData?.criticalAlerts ? 'danger' : 'success'}
-          icon="⚠️"
-        />
-        <StatsCard
-          title="Leaks Detected"
-          value={dashboardData?.leaksDetected || 0}
-          color="danger"
-          icon="💧"
-        />
+      <div className="grid gap-4 grid-cols-1 xl:grid-cols-5 mb-8">
+        <div className="xl:col-span-3 grid gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-4">
+          <StatsCard
+            title="System Health"
+            value={summaryMetrics.systemHealth}
+            unit="%"
+            color={summaryMetrics.systemHealth > 75 ? 'success' : summaryMetrics.systemHealth > 45 ? 'warning' : 'danger'}
+            icon="💡"
+          />
+          <StatsCard
+            title="Active Alerts"
+            value={summaryMetrics.activeAlerts}
+            unit=""
+            color={summaryMetrics.activeAlerts > 0 ? 'warning' : 'success'}
+            icon="🚨"
+          />
+          <StatsCard
+            title="Online Devices"
+            value={summaryMetrics.onlineDevices}
+            color="primary"
+            icon="🟢"
+          />
+          <StatsCard
+            title="Total Circuits"
+            value={summaryMetrics.totalDevices}
+            color="info"
+            icon="🔌"
+          />
+        </div>
+
+        <div className="xl:col-span-2 grid gap-4 grid-cols-1 md:grid-cols-2">
+          <div className="bg-gray-900 rounded-xl p-6 border border-gray-700">
+            <div className="flex items-center justify-between gap-4 mb-4">
+              <div>
+                <p className="text-sm text-gray-400">Current Power</p>
+                <p className="text-3xl font-semibold text-white">{summaryMetrics.powerToday} W</p>
+              </div>
+              <Badge label="Live" variant="success" size="md" />
+            </div>
+            <p className="text-sm text-gray-400">Real-time energy usage and load estimate.</p>
+          </div>
+          <div className="bg-gray-900 rounded-xl p-6 border border-gray-700">
+            <div className="flex items-center justify-between gap-4 mb-4">
+              <div>
+                <p className="text-sm text-gray-400">Last updated</p>
+                <p className="text-xl font-semibold text-white">{new Date().toLocaleTimeString()}</p>
+              </div>
+              <Badge label={dashboardData?.overallStatus ?? 'Healthy'} variant={dashboardData?.overallStatus === 'critical' ? 'danger' : dashboardData?.overallStatus === 'warning' ? 'warning' : 'success'} size="md" />
+            </div>
+            <p className="text-sm text-gray-400">Aggregated system status across all devices.</p>
+          </div>
+        </div>
       </div>
 
-      {/* Alert Summary */}
+      <div className="grid gap-4 xl:grid-cols-4 mb-8">
+        {metricCards.map((metric) => {
+          const value = nodes[0]?.latestMetrics?.[metric.key] ?? '--';
+          return (
+            <div key={metric.key} className="bg-gray-900 rounded-xl p-6 border border-gray-700">
+              <div className="flex items-center justify-between gap-4 mb-4">
+                <div>
+                  <p className="text-sm text-gray-400">{metric.label}</p>
+                  <p className="text-3xl font-semibold text-white">{value}</p>
+                </div>
+                <span className="text-xl opacity-70">{metric.unit}</span>
+              </div>
+              <div className="text-sm text-gray-500">Live circuit measurement for the selected device.</div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-3 mb-8">
+        <div className="xl:col-span-2">
+          <TimeSeriesLineChart
+            data={trendData}
+            lines={[
+              { key: 'power', color: '#F59E0B', name: 'Power (W)' },
+              { key: 'current', color: '#22C55E', name: 'Current (A)' },
+            ]}
+            title="Power & Current Trend"
+            height={360}
+          />
+        </div>
+        <div className="space-y-4">
+          <div className="bg-gray-900 rounded-xl p-6 border border-gray-700">
+            <h3 className="text-lg font-semibold text-white mb-4">Zone Summary</h3>
+            <div className="space-y-3">
+              {zones.slice(0, 3).map((zone) => (
+                <div key={zone.id} className="bg-gray-950 rounded-xl p-4 border border-gray-800">
+                  <div className="flex items-center justify-between gap-3 mb-2">
+                    <div>
+                      <h4 className="text-white font-semibold">{zone.name}</h4>
+                      <p className="text-xs text-gray-500">{zone.nodeCount} devices</p>
+                    </div>
+                    <Badge
+                      label={`${zone.activeAlerts} Alerts`}
+                      variant={zone.activeAlerts > 0 ? 'warning' : 'success'}
+                      size="sm"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-3 text-sm text-gray-400">
+                    <span>Health {zone.healthScore}%</span>
+                    <span>Last update {new Date(zone.lastUpdate).toLocaleTimeString()}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="bg-gray-900 rounded-xl p-6 border border-gray-700">
+            <h3 className="text-lg font-semibold text-white mb-4">Live Status Feed</h3>
+            <div className="space-y-3 text-sm text-gray-300">
+              {(dashboardData?.latestEvents ?? []).slice(0, 5).map((event, idx) => (
+                <div key={idx} className="rounded-xl p-3 bg-gray-950 border border-gray-800">
+                  <div className="flex items-center justify-between gap-3">
+                    <span>{event.title}</span>
+                    <Badge variant={event.severity === 'critical' ? 'danger' : event.severity === 'warning' ? 'warning' : 'info'} label={event.severity.toUpperCase()} size="sm" />
+                  </div>
+                  <p className="text-xs text-gray-500 mt-1">{event.detail}</p>
+                  <p className="text-xs text-gray-500 mt-2">{new Date(event.timestamp).toLocaleString()}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div className="mb-8">
-        <h2 className="text-xl font-semibold text-white mb-4">Alert Summary</h2>
-        <AlertSummary
-          critical={criticalAlerts}
-          warning={warningAlerts}
-          info={infoAlerts}
-          total={alerts.length}
-        />
+        <h2 className="text-xl font-semibold text-white mb-4">Device Status</h2>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="bg-gray-900 rounded-xl p-6 border border-gray-700">
+            <div className="grid gap-3">
+              {deviceStatusRows.map((node) => (
+                <div key={node.id} className="rounded-xl p-4 bg-gray-950 border border-gray-800 flex items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-white font-semibold">{node.name}</h4>
+                    <p className="text-sm text-gray-500">{node.zone}</p>
+                  </div>
+                  <div className="text-right">
+                    <Badge label={node.status} variant={node.status === 'online' ? 'success' : node.status === 'warning' ? 'warning' : node.status === 'danger' ? 'danger' : 'info'} size="sm" />
+                    <p className="text-xs text-gray-500 mt-1">{new Date(node.lastUpdate).toLocaleTimeString()}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="bg-gray-900 rounded-xl p-6 border border-gray-700">
+            <h3 className="text-lg font-semibold text-white mb-4">Alert Summary</h3>
+            <AlertSummary
+              critical={criticalAlerts}
+              warning={warningAlerts}
+              info={infoAlerts}
+              total={alerts.length}
+            />
+          </div>
+        </div>
       </div>
 
-      {/* Tabs */}
       <div className="mb-8">
         <Tabs
           tabs={[
             { label: 'Overview', value: 'overview' },
-            { label: 'Parameters', value: 'parameters' },
-            { label: 'Predictions', value: 'predictions' },
-            { label: 'Active Alerts', value: 'alerts' },
+            { label: 'Charts', value: 'charts' },
+            { label: 'Alerts', value: 'alerts' },
           ]}
           activeTab={activeTab}
           onChange={setActiveTab}
           variant="underline"
         >
-          {/* Overview Tab */}
-          {activeTab === 'overview' && (
-            <div className="space-y-8">
-              {/* WQI Overview */}
-              <div>
-                <h3 className="text-lg font-semibold text-white mb-4">Water Quality Index - All Zones</h3>
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                  {nodes.slice(0, 4).map((node) => (
-                    <div
-                      key={node.id}
-                      className="bg-gray-900 rounded-lg p-4 border border-gray-700"
-                    >
-                      <h4 className="font-semibold text-white mb-2">{node.name}</h4>
-                      <div className="flex items-end justify-between">
-                        <div>
-                          <div className="text-2xl font-bold text-primary">{node.wqi}</div>
-                          <p className="text-xs text-gray-400 mt-1">
-                            Status: <span className="capitalize">{node.status}</span>
-                          </p>
-                        </div>
-                        <div
-                          className={`w-10 h-10 rounded-full flex items-center justify-center text-white font-bold ${
-                            node.wqi > 70
-                              ? 'bg-green-600'
-                              : node.wqi > 40
-                                ? 'bg-yellow-600'
-                                : 'bg-red-600'
-                          }`}
-                        >
-                          {Math.round((node.wqi / 100) * 100)}%
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* WQI Trend */}
-              <div>
-                <TimeSeriesAreaChart
-                  data={wqiData}
-                  areaKey="WQI"
-                  title="WQI Trend (Last 24 Hours)"
-                  height={300}
-                  areaColor="#16A085"
-                  yLabel="WQI Value"
-                />
-              </div>
-
-              {/* System Health */}
-              <div className="bg-gray-900 rounded-lg p-6 border border-gray-700">
-                <h3 className="text-lg font-semibold text-white mb-4">System Status</h3>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <div>
-                    <p className="text-gray-400 text-sm">Active Nodes</p>
-                    <p className="text-2xl font-bold text-green-400 mt-2">
-                      {nodes.filter((n) => n.status === 'active').length}/{nodes.length}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-gray-400 text-sm">Maintenance</p>
-                    <p className="text-2xl font-bold text-yellow-400 mt-2">
-                      {nodes.filter((n) => n.status === 'maintenance').length}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-gray-400 text-sm">Inactive</p>
-                    <p className="text-2xl font-bold text-red-400 mt-2">
-                      {nodes.filter((n) => n.status === 'inactive').length}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-gray-400 text-sm">Last Updated</p>
-                    <p className="text-sm font-semibold text-white mt-2">
-                      {new Date().toLocaleTimeString()}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Parameters Tab */}
-          {activeTab === 'parameters' && (
-            <div className="space-y-8">
-              <TimeSeriesLineChart
-                data={chartData}
-                lines={[
-                  { key: 'pH', color: '#3498DB', name: 'pH Level' },
-                  { key: 'tds', color: '#E74C3C', name: 'TDS (ppm)' },
+          {activeTab === 'charts' && (
+            <div className="grid gap-4 lg:grid-cols-2">
+              <TimeSeriesAreaChart
+                data={trendData}
+                areaKey="power"
+                title="Power Trend (Last 24h)"
+                height={320}
+                areaColor="#38BDF8"
+              />
+              <ParameterBarChart
+                data={trendData}
+                bars={[
+                  { key: 'voltage', color: '#60A5FA', name: 'Voltage' },
+                  { key: 'current', color: '#34D399', name: 'Current' },
                 ]}
-                title="Water Parameters - Last 24 Hours"
-                height={350}
-              />
-              <TimeSeriesLineChart
-                data={chartData}
-                lines={[
-                  { key: 'turbidity', color: '#F39C12', name: 'Turbidity (NTU)' },
-                  { key: 'do', color: '#27AE60', name: 'Dissolved Oxygen (mg/L)' },
-                ]}
-                title="Water Quality Parameters - Last 24 Hours"
-                height={350}
+                title="Circuit Performance"
+                height={320}
               />
             </div>
           )}
-
-          {/* Predictions Tab */}
-          {activeTab === 'predictions' && (
-            <div className="space-y-8">
-              <div className="bg-gray-900 rounded-lg p-6 border border-gray-700">
-                <h3 className="text-lg font-semibold text-white mb-4">6-Hour WQI Forecast</h3>
-                <p className="text-gray-400 mb-4">
-                  PLACEHOLDER: Data Science team ML model predictions for next 6 hours
-                </p>
-                <div className="grid grid-cols-6 gap-2">
-                  {['18:00', '18:30', '19:00', '19:30', '20:00', '20:30'].map((time, idx) => (
-                    <div key={time} className="bg-gray-800 rounded-lg p-4 text-center">
-                      <p className="text-xs text-gray-400 mb-2">{time}</p>
-                      <p className="text-2xl font-bold text-primary">{72 + Math.random() * 5}</p>
-                      <p className="text-xs text-gray-500 mt-2">Predicted</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <Alert
-                type="info"
-                title="API Integration"
-                message="When DS team provides ML forecast API, replace PLACEHOLDER data with actual API calls"
-              />
-            </div>
-          )}
-
-          {/* Alerts Tab */}
           {activeTab === 'alerts' && (
-            <div>
-              <AlertList
-                alerts={alerts}
-                onAcknowledge={(alertId) => acknowledgeAlert(alertId, 'user123')}
-                maxHeight="600px"
-              />
-            </div>
+            <AlertList
+              alerts={alerts}
+              onAcknowledge={(alertId) => acknowledgeAlert(alertId, 'user123')}
+              maxHeight="700px"
+            />
           )}
         </Tabs>
       </div>

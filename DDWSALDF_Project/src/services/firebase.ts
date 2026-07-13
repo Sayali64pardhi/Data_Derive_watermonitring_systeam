@@ -328,6 +328,7 @@ import type {
   WQIData,
   Alert,
   NetworkNode,
+  ZoneSummary,
   LeakDetection,
   ComplianceReport,
   UsageHistory,
@@ -555,6 +556,28 @@ export const networkService = {
     return onSnapshot(collection(db, 'network_nodes'), (snapshot) => {
       const nodes = snapshot.docs.map((doc) => doc.data() as NetworkNode);
       callback(nodes);
+    });
+  },
+};
+
+/**
+ * Zone Services
+ */
+export const zoneService = {
+  async getZoneSummaries(): Promise<ZoneSummary[]> {
+    try {
+      const snapshot = await getDocs(collection(db, 'zones'));
+      return snapshot.docs.map((doc) => doc.data() as ZoneSummary);
+    } catch (error) {
+      console.error('Error fetching zone summaries:', error);
+      return [];
+    }
+  },
+
+  subscribeToZoneSummaries(callback: (zones: ZoneSummary[]) => void): Unsubscribe {
+    return onSnapshot(collection(db, 'zones'), (snapshot) => {
+      const zones = snapshot.docs.map((doc) => doc.data() as ZoneSummary);
+      callback(zones);
     });
   },
 };
